@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>冲击波弹幕系统 | High Impact Danmaku</title>
+    <meta name="description" content="全屏高视觉冲击弹幕展示系统，支持自定义内容分享。">
+    <!-- Open Graph Tags for Social Sharing -->
+    <meta property="og:title" content="冲击波弹幕系统">
+    <meta property="og:description" content="点击进入高能弹幕世界！输入密码2025可自定义内容。">
+    <meta property="og:type" content="website">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@900&display=swap');
+
+        body {
+            background-color: #000;
+            overflow: hidden;
+            font-family: 'Noto Sans SC', sans-serif;
+            margin: 0;
+            padding: 0;
+            user-select: none; /* 防止选中文本 */
+        }
+
+        /* 弹幕容器 */
+        #stage {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            z-index: 1;
+        }
+
+        /* 单个弹幕样式 */
+        .danmaku-item {
+            position: absolute;
+            white-space: nowrap;
+            will-change: transform;
+            font-weight: 900;
+            text-transform: uppercase;
+            /* 初始位置在屏幕右侧之外 */
+            transform: translateX(100vw);
+            line-height: 1;
+            opacity: 0.9;
+        }
+
+        /* 移除霓虹特效 (只保留颜色) */
+        .neon-red { color: #FF0055; }
+        .neon-blue { color: #00CCFF; }
+        .neon-green { color: #00FF99; }
+        .neon-yellow { color: #FFFF00; }
+        .neon-purple { color: #BC13FE; }
+        .neon-white { color: #FFFFFF; }
+
+        /* 动画关键帧 */
+        @keyframes scrollLeft {
+            from { transform: translateX(100vw); }
+            to { transform: translateX(-100%); }
+        }
+
+        /* 控制按钮悬浮 */
+        .control-btn {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 50;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(5px);
+        }
+        .control-btn:hover {
+            transform: scale(1.1) rotate(90deg);
+        }
+
+        /* 模态框背景 */
+        .modal-bg {
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(8px);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 弹幕舞台 -->
+    <div id="stage"></div>
+
+    <!-- 设置按钮 -->
+    <button onclick="openSettings()" class="control-btn bg-white/10 border border-white/20 text-white rounded-full w-12 h-12 flex items-center justify-center hover:bg-white/20">
+        <i class="fas fa-cog text-xl"></i>
+    </button>
+
+    <!-- 登录/验证模态框 -->
+    <div id="auth-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center modal-bg">
+        <div class="bg-gray-900 border border-gray-700 p-8 rounded-2xl w-full max-w-md shadow-2xl relative">
+            <button onclick="closeModal('auth-modal')" class="absolute top-4 right-4 text-gray-500 hover:text-white">
+                <i class="fas fa-times text-xl"></i>
+            </button>
+            <h2 class="text-2xl font-bold text-white mb-6">管理员验证</h2>
+            <p class="text-gray-400 mb-4 text-sm">请输入密码以自定义弹幕内容</p>
+            <input type="password" id="password-input" class="w-full bg-black border border-gray-700 text-white px-4 py-3 rounded-lg mb-4 focus:outline-none focus:border-blue-500 text-center text-xl tracking-widest" placeholder="输入密码">
+            <button onclick="checkPassword()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-colors">
+                验证
+            </button>
+            <p id="auth-error" class="text-red-500 mt-3 text-center hidden">密码错误，禁止访问</p>
+        </div>
+    </div>
+
+    <!-- 内容管理模态框 -->
+    <div id="admin-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center modal-bg">
+        <div class="bg-gray-900 border border-gray-700 p-6 rounded-2xl w-full max-w-2xl shadow-2xl relative h-[80vh] flex flex-col">
+            <button onclick="closeModal('admin-modal')" class="absolute top-4 right-4 text-gray-500 hover:text-white">
+                <i class="fas fa-times text-xl"></i>
+            </button>
+            
+            <h2 class="text-2xl font-bold text-white mb-2">弹幕内容管理</h2>
+            <div class="flex gap-2 mb-4">
+                <input type="text" id="new-danmaku" class="flex-1 bg-black border border-gray-700 text-white px-4 py-2 rounded-lg focus:outline-none focus:border-green-500" placeholder="输入新的弹幕内容...">
+                <button onclick="addDanmaku()" class="bg-green-600 hover:bg-green-500 text-white px-6 py-2 rounded-lg font-bold">
+                    <i class="fas fa-plus"></i> 添加
+                </button>
+            </div>
+
+            <div class="bg-black/50 border border-gray-800 rounded-lg p-2 flex-1 overflow-y-auto" id="danmaku-list-container">
+                <!-- 列表由 JS 生成 -->
+            </div>
+
+            <!-- 底部操作栏 -->
+            <div class="mt-4 pt-4 border-t border-gray-800 flex flex-col gap-3">
+                 <!-- 分享区域 -->
+                <div class="flex items-center justify-between bg-blue-900/30 p-3 rounded border border-blue-500/30">
+                    <div class="text-sm text-blue-200">
+                        <i class="fas fa-share-alt mr-1"></i>
+                        分享当前配置
+                    </div>
+                    <button onclick="copyShareLink()" class="bg-blue-600 hover:bg-blue-500 text-white text-sm px-3 py-1 rounded transition-colors">
+                        复制分享链接
+                    </button>
+                </div>
+                
+                <div class="flex justify-between items-center">
+                    <div class="text-gray-400 text-sm">
+                        当前 <span id="count-display" class="text-white">0</span> 条内容
+                    </div>
+                    <button onclick="resetDefaults()" class="text-red-500 hover:text-red-400 text-sm underline">
+                        恢复默认内容
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 配置与状态 ---
+        const PASSWORD = "2025";
+        let isRunning = true; // 默认启动
+        let danmakuInterval = null;
+        let audioUnlocked = false; // 音频解锁状态
+        
+        // 默认弹幕库
+        const defaultDanmakus = [
+            "高能预警！", "前方核能", "VIP 观众入场", "太强了！！！", 
+            "23333333", "666666", "视觉冲击", "BGM起！", 
+            "这是什么神仙特效", "教练我想学这个", "燃起来了！", 
+            "这就是赛博朋克吗", "绝绝子", "全体起立", "火钳刘明"
+        ];
+
+        // 颜色样式库
+        const colorClasses = ['neon-red', 'neon-blue', 'neon-green', 'neon-yellow', 'neon-purple', 'neon-white'];
+
+        // --- 数据加载逻辑 (优先URL分享数据 -> 本地存储 -> 默认) ---
+        let danmakuPool = [];
+        
+        function initData() {
+            // 1. 尝试从 URL 获取分享数据
+            const urlParams = new URLSearchParams(window.location.search);
+            const shareData = urlParams.get('data');
+            
+            if (shareData) {
+                try {
+                    // 解码 Base64 -> JSON
+                    const jsonStr = decodeURIComponent(escape(window.atob(shareData)));
+                    danmakuPool = JSON.parse(jsonStr);
+                    console.log("Loaded shared configuration!");
+                    // 如果是分享链接进来的，就不覆盖本地存储，仅作为临时展示
+                    // 除非用户手动保存，这里我们简单处理，不自动存入 localStorage 避免覆盖用户自己的配置
+                } catch (e) {
+                    console.error("Share link invalid", e);
+                }
+            }
+            
+            // 2. 如果 URL 没数据，读取本地存储
+            if (danmakuPool.length === 0) {
+                const local = localStorage.getItem('custom_danmaku_pool');
+                if (local) {
+                    danmakuPool = JSON.parse(local);
+                }
+            }
+            
+            // 3. 如果还是空的，使用默认
+            if (danmakuPool.length === 0) {
+                danmakuPool = [...defaultDanmakus];
+            }
+        }
+        
+        initData();
+
+        // 语音合成对象
+        const synth = window.speechSynthesis;
+
+        // --- 核心逻辑 ---
+
+        // 页面加载即启动
+        window.onload = function() {
+            startDanmakuLoop();
+            
+            // 添加一次性点击监听器来解锁音频
+            document.addEventListener('click', function unlockAudio() {
+                if (!audioUnlocked) {
+                    speak("", true); // 尝试播放空声音解锁
+                    audioUnlocked = true;
+                    // 移除监听器
+                    document.removeEventListener('click', unlockAudio);
+                }
+            }, { once: true });
+        };
+
+        // 发射弹幕循环
+        function startDanmakuLoop() {
+            if (danmakuInterval) clearInterval(danmakuInterval);
+            
+            // 初始密集发射
+            for(let i=0; i<5; i++) setTimeout(spawnDanmaku, i * 200);
+
+            // 持续循环，随机时间间隔 (0.3秒 - 1.2秒) 发射一个
+            danmakuInterval = setInterval(() => {
+                if(!document.hidden && isRunning) {
+                    spawnDanmaku();
+                }
+            }, 800);
+        }
+
+        // 生成单个弹幕
+        function spawnDanmaku() {
+            const stage = document.getElementById('stage');
+            const el = document.createElement('div');
+            
+            // 随机内容
+            const text = danmakuPool[Math.floor(Math.random() * danmakuPool.length)];
+            el.innerText = text;
+            
+            // 尝试播放声音
+            speak(text);
+
+            // 样式设置
+            el.classList.add('danmaku-item');
+            
+            // 随机颜色
+            const colorClass = colorClasses[Math.floor(Math.random() * colorClasses.length)];
+            el.classList.add(colorClass);
+
+            // 随机大小 (30px - 100px) - 制造视觉冲击
+            const size = Math.floor(Math.random() * 70) + 30;
+            el.style.fontSize = `${size}px`;
+
+            // 随机轨道 (Top: 5% - 90%)
+            const topPos = Math.floor(Math.random() * 85) + 5;
+            el.style.top = `${topPos}%`;
+
+            // 随机速度 (3s - 8s) - 越大越慢
+            const duration = Math.random() * 5 + 3;
+            el.style.animation = `scrollLeft ${duration}s linear forwards`;
+
+            // 也是为了视觉冲击，偶尔让某个弹幕巨大且快速
+            if (Math.random() < 0.05) {
+                el.style.fontSize = '150px';
+                el.style.zIndex = 10;
+                el.style.animationDuration = '2s'; // 超快
+            }
+
+            stage.appendChild(el);
+
+            // 动画结束后移除 DOM
+            el.addEventListener('animationend', () => {
+                el.remove();
+            });
+        }
+
+        // 语音播报功能
+        function speak(text, silent = false) {
+            if (!synth) return;
+            if (synth.speaking && Math.random() > 0.3) return; // 如果正在说话，70%概率跳过，防止卡死
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'zh-CN';
+            utterance.rate = 1.2; // 语速稍快
+            utterance.pitch = 1.1; // 音调稍高，更兴奋
+            if (silent) utterance.volume = 0;
+            else utterance.volume = 1;
+            
+            try {
+                synth.speak(utterance);
+            } catch (e) {
+                console.log("Audio play failed (likely user didn't interact yet)");
+            }
+        }
+
+        // --- 管理与交互逻辑 ---
+
+        function openSettings() {
+            const modal = document.getElementById('auth-modal');
+            modal.classList.remove('hidden');
+            document.getElementById('password-input').value = '';
+            document.getElementById('auth-error').classList.add('hidden');
+            document.getElementById('password-input').focus();
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function checkPassword() {
+            const input = document.getElementById('password-input').value;
+            if (input === PASSWORD) {
+                closeModal('auth-modal');
+                openAdminPanel();
+            } else {
+                const err = document.getElementById('auth-error');
+                err.classList.remove('hidden');
+                // 简单的抖动动画
+                const inputEl = document.getElementById('password-input');
+                inputEl.classList.add('border-red-500');
+                setTimeout(() => inputEl.classList.remove('border-red-500'), 500);
+            }
+        }
+
+        // 监听密码框回车
+        document.getElementById('password-input').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') checkPassword();
+        });
+
+        function openAdminPanel() {
+            const modal = document.getElementById('admin-modal');
+            modal.classList.remove('hidden');
+            renderDanmakuList();
+        }
+
+        function renderDanmakuList() {
+            const container = document.getElementById('danmaku-list-container');
+            const countDisplay = document.getElementById('count-display');
+            container.innerHTML = '';
+            countDisplay.innerText = danmakuPool.length;
+
+            danmakuPool.forEach((text, index) => {
+                const item = document.createElement('div');
+                item.className = 'flex justify-between items-center bg-gray-800 p-3 mb-2 rounded hover:bg-gray-700 transition-colors';
+                item.innerHTML = `
+                    <span class="text-white font-bold truncate mr-4">${text}</span>
+                    <button onclick="removeDanmaku(${index})" class="text-red-400 hover:text-red-200 px-2 py-1">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                `;
+                container.appendChild(item);
+            });
+
+            // 仅当不是分享模式(即URL没有data参数)时，才保存到本地
+            // 或者我们可以总是保存，这里为了简单，我们总是保存到本地
+            // 注意：如果用户打开了别人的分享链接，这会覆盖他自己的本地存储。
+            // 优化：只有当没有URL参数时，才保存。
+            if (!new URLSearchParams(window.location.search).has('data')) {
+                 localStorage.setItem('custom_danmaku_pool', JSON.stringify(danmakuPool));
+            }
+        }
+
+        function addDanmaku() {
+            const input = document.getElementById('new-danmaku');
+            const text = input.value.trim();
+            if (text) {
+                danmakuPool.unshift(text); // 添加到开头
+                renderDanmakuList();
+                input.value = '';
+                input.focus();
+                spawnDanmaku(); 
+            }
+        }
+
+        // 监听添加框回车
+        document.getElementById('new-danmaku').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') addDanmaku();
+        });
+
+        function removeDanmaku(index) {
+            danmakuPool.splice(index, 1);
+            if (danmakuPool.length === 0) {
+                danmakuPool.push("弹幕池空了！");
+            }
+            renderDanmakuList();
+        }
+
+        function resetDefaults() {
+            if(confirm('确定要恢复默认弹幕列表吗？自定义内容将丢失。')) {
+                danmakuPool = [...defaultDanmakus];
+                renderDanmakuList();
+                // 清除 URL 参数以便下次刷新读取默认
+                if (window.history.pushState) {
+                    const newurl = window.location.protocol + "//" + window.location.host + window.location.pathname;
+                    window.history.pushState({path:newurl},'',newurl);
+                }
+            }
+        }
+        
+        // --- 分享功能 ---
+        function copyShareLink() {
+            // 将当前列表编码为 JSON -> String -> Base64
+            // 使用 window.btoa 进行 Base64 编码，需处理 Unicode 字符
+            try {
+                const jsonStr = JSON.stringify(danmakuPool);
+                const base64Str = window.btoa(unescape(encodeURIComponent(jsonStr)));
+                
+                const baseUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
+                const shareUrl = `${baseUrl}?data=${base64Str}`;
+                
+                // 复制到剪贴板
+                const tempInput = document.createElement("input");
+                document.body.appendChild(tempInput);
+                tempInput.value = shareUrl;
+                tempInput.select();
+                document.execCommand("copy");
+                document.body.removeChild(tempInput);
+                
+                alert("链接已复制！\n发送给朋友，他们将看到和你一样的弹幕内容。");
+            } catch (e) {
+                alert("生成链接失败，可能是内容太多了。");
+                console.error(e);
+            }
+        }
+
+    </script>
+</body>
+</html>
